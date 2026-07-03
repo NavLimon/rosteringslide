@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rostering, Rebuilt Around Complexity — Decent Care</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#2C2E63;
+    --navy-deep:#1B1C3E;
+    --blue:#576FC4;
+    --blue-light:#93A4E8;
+    --paper:#F6F6FB;
+    --ink:#181A33;
+    --mute:#6B6E92;
+    --line:#DADCF0;
+    --a:#3FAE85;   /* community A - least complex */
+    --b:#E8A33D;   /* community B - moderate */
+    --c:#D9534F;   /* community C - SIL / complex */
+    --white:#ffffff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; overflow:hidden; background:var(--navy-deep);}
+  body{
+    font-family:'Inter',system-ui,sans-serif;
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3{font-family:'Sora',system-ui,sans-serif; letter-spacing:-0.01em;}
+  .eyebrow{
+    font-size:12.5px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase;
+    color:var(--blue-light); margin-bottom:14px; opacity:0;
+  }
+
+  /* ---------- DECK / SLIDE MECHANICS ---------- */
+  .deck{position:relative; width:100vw; height:100vh; overflow:hidden;}
+  .slide{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:64px 8vw 96px;
+    opacity:0; pointer-events:none;
+    background:var(--paper);
+    transition:opacity .5s ease;
+  }
+  .slide.active{opacity:1; pointer-events:auto;}
+  .slide-inner{width:100%; max-width:1180px; display:flex; flex-direction:column; align-items:center; text-align:center;}
+
+  .reveal{opacity:0; transform:translateY(16px); animation:none;}
+  .slide.active .reveal{animation:riseIn .7s cubic-bezier(.22,.68,.35,1) forwards; animation-delay:var(--d,0s);}
+  @keyframes riseIn{ to{opacity:1; transform:translateY(0);} }
+
+  h2.headline{font-size:clamp(28px,4vw,50px); font-weight:800; color:var(--navy); line-height:1.08; margin-bottom:14px;}
+  p.sub{font-size:clamp(14px,1.4vw,19px); color:var(--mute); max-width:680px; margin:0 auto 34px; line-height:1.5;}
+
+  /* dark slides (title, closing) */
+  .slide.dark{background:radial-gradient(120% 140% at 20% 15%, #33356f 0%, var(--navy-deep) 60%);}
+  .slide.dark h2.headline, .slide.dark h1.headline{color:#fff;}
+  .slide.dark p.sub{color:#B9BEE8;}
+
+  /* ---------- NAV UI ---------- */
+  .progress{position:fixed; top:0; left:0; height:3px; background:var(--blue); z-index:50; transition:width .4s ease;}
+  .navdots{position:fixed; bottom:22px; left:50%; transform:translateX(-50%); display:flex; gap:9px; z-index:50;}
+  .navdots button{width:7px; height:7px; border-radius:50%; border:none; background:#c9cdec; cursor:pointer; padding:0; transition:all .25s;}
+  .navdots button.active{background:var(--navy); width:22px; border-radius:4px;}
+  .slide.dark ~ .navdots, body.on-dark .navdots button{background:#54578f;}
+  .counter{position:fixed; bottom:24px; right:32px; font-size:12px; color:var(--mute); letter-spacing:.05em; z-index:50; font-variant-numeric:tabular-nums;}
+  .arrow{position:fixed; top:50%; transform:translateY(-50%); width:46px; height:46px; border-radius:50%;
+    border:1px solid var(--line); background:#fff; color:var(--navy); font-size:18px; cursor:pointer; z-index:50;
+    display:flex; align-items:center; justify-content:center; transition:all .2s; opacity:.75;}
+  .arrow:hover{opacity:1; transform:translateY(-50%) scale(1.06);}
+  .arrow.left{left:26px;} .arrow.right{right:26px;}
+  .clickzone{position:fixed; top:0; bottom:0; width:12%; z-index:40; cursor:pointer;}
+  .clickzone.lz{left:0;} .clickzone.rz{right:0;}
+  .hint{position:fixed; top:24px; right:32px; font-size:11px; color:var(--mute); letter-spacing:.05em; z-index:50; opacity:.6;}
+
+  /* ---------- SHARED VISUAL BITS ---------- */
+  .chip{
+    display:inline-flex; align-items:center; gap:8px; padding:9px 16px; border-radius:999px;
+    background:#fff; border:1px solid var(--line); font-size:13.5px; font-weight:600; color:var(--navy);
+    box-shadow:0 2px 6px rgba(44,46,99,.05);
+  }
+  .chip .dot{width:7px; height:7px; border-radius:50%; background:var(--blue);}
+  .chipgrid{display:flex; flex-wrap:wrap; gap:10px; justify-content:center; max-width:900px;}
+
+  svg{display:block; overflow:visible;}
+  .diagram-wrap{width:100%; max-width:920px; margin:0 auto;}
+  .badge{width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; background:var(--navy); color:#fff; flex-shrink:0;}
+  .adv-card{
+    background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 18px;
+    display:flex; align-items:flex-start; gap:12px; text-align:left; width:270px;
+    box-shadow:0 2px 10px rgba(44,46,99,.05);
+  }
+  .adv-card .t{font-size:13.5px; font-weight:700; color:var(--navy); line-height:1.3; margin-bottom:2px;}
+  .adv-card .d{font-size:12px; color:var(--mute); line-height:1.4;}
+
+  @media (prefers-reduced-motion: reduce){
+    .reveal, .slide.active .reveal{animation:none !important; opacity:1 !important; transform:none !important;}
+    *{animation-duration:.01ms !important;}
+  }
+  @media (max-width:760px){
+    .arrow, .clickzone{display:none;}
+    .adv-card{width:100%;}
+  }
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<div class="hint" id="hint">→ / space to advance</div>
+<div class="deck" id="deck">
+
+  <!-- SLIDE 1 — TITLE -->
+  <section class="slide dark" data-title="Title">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s">DECENT CARE · OPERATIONS</div>
+      <h1 class="headline reveal" style="--d:.15s; font-size:clamp(34px,5.4vw,64px); font-weight:800;">Rostering, Rebuilt<br>Around Complexity</h1>
+      <p class="sub reveal" style="--d:.3s">Moving from one-to-one dependency to structured care communities —<br>so care stays consistent even when a shift doesn't.</p>
+      <div class="reveal" style="--d:.5s; margin-top:20px;" id="title-anim"></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2 — THE PROBLEM -->
+  <section class="slide" data-title="The Problem">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">THE PROBLEM</div>
+      <h2 class="headline reveal" style="--d:.1s">It Isn't 8 Problems — It's One Cycle</h2>
+      <p class="sub reveal" style="--d:.18s">Each rostering issue feeds the next, and it keeps compounding until the participant feels it.</p>
+      <div class="diagram-wrap reveal" style="--d:.28s; max-width:820px;"><svg id="cycleSvg" viewBox="0 0 1000 420" width="100%"></svg></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3 — THE BOTTLENECK -->
+  <section class="slide" data-title="The Bottleneck">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">THE RESULT</div>
+      <h2 class="headline reveal" style="--d:.1s">One Gap Becomes Everyone's Problem</h2>
+      <p class="sub reveal" style="--d:.18s">A single cancellation, with no backup, cascades all the way to the participant.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s"><svg id="cascadeSvg" viewBox="0 0 1000 200" width="100%"></svg></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 4 — THREE COMMUNITIES -->
+  <section class="slide" data-title="Three Communities">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">THE NEW MODEL</div>
+      <h2 class="headline reveal" style="--d:.1s">Three Communities, Built on Complexity</h2>
+      <p class="sub reveal" style="--d:.18s">Not by suburb, not by history — by the level of support a participant actually needs.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s"><svg id="communitySvg" viewBox="0 0 1000 420" width="100%"></svg></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5 — COHORTS -->
+  <section class="slide" data-title="Cohorts">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">INSIDE A COMMUNITY</div>
+      <h2 class="headline reveal" style="--d:.1s">Cohorts, Not Caseloads</h2>
+      <p class="sub reveal" style="--d:.18s">Participants grouped by medical need and complexity — matched to a small, trained team.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s"><svg id="cohortSvg" viewBox="0 0 1000 340" width="100%"></svg></div>
+      <div class="chip reveal" style="--d:.5s; margin-top:18px;"><span class="dot"></span>e.g. intellectual disability cohort — group of 3, minimum 2 shared support workers</div>
+    </div>
+  </section>
+
+  <!-- SLIDE 6 — SMART ROSTERING -->
+  <section class="slide" data-title="Smart Rostering">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">SMART ROSTERING</div>
+      <h2 class="headline reveal" style="--d:.1s">Three Calendars Become One Roster</h2>
+      <p class="sub reveal" style="--d:.18s">When requested hours line up, one shared worker covers the window instead of three separate ones.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s; max-width:960px;"><svg id="mergeSvg" viewBox="0 0 1000 400" width="100%"></svg></div>
+      <div class="chipgrid reveal" style="--d:.55s; margin-top:18px;">
+        <div class="chip"><span class="dot" style="background:var(--a)"></span>Minimum 38 hrs / cohort</div>
+        <div class="chip"><span class="dot" style="background:var(--b)"></span>Minimum 2 workers / cohort</div>
+        <div class="chip"><span class="dot" style="background:var(--c)"></span>Scale workers as hours grow</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7 — GEOGRAPHY -->
+  <section class="slide" data-title="Geography">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">GEOGRAPHY MATTERS</div>
+      <h2 class="headline reveal" style="--d:.1s">Keep Care Close</h2>
+      <p class="sub reveal" style="--d:.18s">Group participants within a 5–9km radius — less driving, more face-to-face care.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s; max-width:560px;"><svg id="geoSvg" viewBox="0 0 640 360" width="100%" style="display:block;"></svg></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8 — ADVANTAGES -->
+  <section class="slide" data-title="Advantages">
+    <div class="slide-inner" style="max-width:1100px;">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">WHY THIS WORKS</div>
+      <h2 class="headline reveal" style="--d:.1s">What Changes for Us</h2>
+      <div class="chipgrid" id="advGrid" style="max-width:1080px; margin-top:18px; gap:12px;"></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 9 — FUTURE PROOF -->
+  <section class="slide" data-title="Future Proof">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s; color:var(--blue);">LOOKING AHEAD</div>
+      <h2 class="headline reveal" style="--d:.1s">Built for Where the Sector Is Going</h2>
+      <p class="sub reveal" style="--d:.18s">Cohort-based delivery already mirrors NDIS's shift toward shared and core supports.</p>
+      <div class="diagram-wrap reveal" style="--d:.3s"><svg id="futureSvg" viewBox="0 0 1000 180" width="100%"></svg></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 10 — CLOSING -->
+  <section class="slide dark" data-title="Next Steps">
+    <div class="slide-inner">
+      <div class="eyebrow reveal" style="--d:.05s">NEXT STEPS</div>
+      <h2 class="headline reveal" style="--d:.12s; font-size:clamp(30px,4.6vw,54px);">Let's Build Community A First</h2>
+      <p class="sub reveal" style="--d:.22s">A small, safe pilot — proving the model before we scale it.</p>
+      <div class="chipgrid reveal" style="--d:.35s; margin-top:8px;">
+        <div class="chip" style="background:#2A2C5C; border-color:#43457E; color:#fff;"><span class="dot"></span>Define cohort criteria</div>
+        <div class="chip" style="background:#2A2C5C; border-color:#43457E; color:#fff;"><span class="dot"></span>Pilot with Community A</div>
+        <div class="chip" style="background:#2A2C5C; border-color:#43457E; color:#fff;"><span class="dot"></span>Migrate roster data</div>
+        <div class="chip" style="background:#2A2C5C; border-color:#43457E; color:#fff;"><span class="dot"></span>Review in 30 days</div>
+      </div>
+      <p class="reveal" style="--d:.5s; margin-top:40px; color:#8489C4; font-size:13px; letter-spacing:.05em;">THANK YOU</p>
+    </div>
+  </section>
+
+</div>
+
+<button class="arrow left" id="prevBtn" aria-label="Previous">‹</button>
+<button class="arrow right" id="nextBtn" aria-label="Next">›</button>
+<div class="clickzone lz" id="lz"></div>
+<div class="clickzone rz" id="rz"></div>
+<div class="navdots" id="navdots"></div>
+<div class="counter" id="counter">01 / 10</div>
+
+<script>
+/* ============ SVG BUILDERS ============ */
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs){ const e = document.createElementNS(NS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+/* ---- Slide 2: causal dependency cycle ---- */
+(function(){
+  const svg = document.getElementById('cycleSvg');
+  const cx = 500, cy = 210, R = 175, nodeR = 62;
+  const nodes = [
+    {label:"No systematic\nmatching"},
+    {label:"Single-worker\ndependency"},
+    {label:"Inconsistent hours\n& long travel"},
+    {label:"High staff\nturnover"},
+    {label:"Shift\ncancellations"},
+    {label:"Broken allowances &\nblanket training"}
+  ];
+  const pos = nodes.map((n,i)=>{
+    const a = -90 + i*60; const rad = a*Math.PI/180;
+    return {x: cx+R*Math.cos(rad), y: cy+R*Math.sin(rad)};
+  });
+
+  function edge(p1,p2,i){
+    const dx=p2.x-p1.x, dy=p2.y-p1.y, dist=Math.hypot(dx,dy);
+    const ux=dx/dist, uy=dy/dist;
+    const start = {x:p1.x+ux*nodeR, y:p1.y+uy*nodeR};
+    const end   = {x:p2.x-ux*(nodeR+9), y:p2.y-uy*(nodeR+9)};
+    const mx=(start.x+end.x)/2, my=(start.y+end.y)/2;
+    const ox=mx-cx, oy=my-cy, od=Math.hypot(ox,oy)||1;
+    const bow=30;
+    const ctrl = {x:mx+(ox/od)*bow, y:my+(oy/od)*bow};
+    const path = el('path',{d:`M${start.x},${start.y} Q${ctrl.x},${ctrl.y} ${end.x},${end.y}`,
+      fill:'none', stroke:'#D9534F', 'stroke-width':2.4, 'marker-end':'url(#cyclearrow)'});
+    path.style.strokeDasharray='260'; path.style.strokeDashoffset='260';
+    path.style.animation='drawCycle .7s ease forwards'; path.style.animationDelay=(0.55+i*0.22)+'s';
+    return path;
+  }
+
+  const defs = el('defs',{});
+  defs.innerHTML = `<marker id="cyclearrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+    <path d="M0,0 L9,4.5 L0,9 z" fill="#D9534F"/></marker>`;
+  svg.appendChild(defs);
+
+  pos.forEach((p,i)=>{ svg.appendChild(edge(p, pos[(i+1)%pos.length], i)); });
+
+  pos.forEach((p,i)=>{
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .5s ease forwards'; g.style.animationDelay=(0.1+i*0.1)+'s';
+    g.appendChild(el('circle',{cx:p.x,cy:p.y,r:nodeR, fill:'#fff', stroke:'#D9534F','stroke-width':2}));
+    const lines = nodes[i].label.split('\n');
+    lines.forEach((ln,li)=>{
+      const t = el('text',{x:p.x,y:p.y+ (li - (lines.length-1)/2)*14 + 4,'text-anchor':'middle','font-size':11.5,'font-family':'Inter','font-weight':700,fill:'#181A33'});
+      t.textContent = ln; g.appendChild(t);
+    });
+    svg.appendChild(g);
+  });
+
+  // center impact callout
+  const centerG = el('g',{}); centerG.style.opacity='0'; centerG.style.animation='popIn .6s ease forwards'; centerG.style.animationDelay='2.05s';
+  [pos[1], pos[4]].forEach(p=>{
+    const dx=cx-p.x, dy=cy-p.y, dist=Math.hypot(dx,dy);
+    const ux=dx/dist, uy=dy/dist;
+    const x1=p.x+ux*nodeR, y1=p.y+uy*nodeR;
+    const x2=cx-ux*40, y2=cy-uy*40;
+    centerG.appendChild(el('line',{x1,y1,x2,y2,stroke:'#2C2E63','stroke-width':1.6,'stroke-dasharray':'4 4'}));
+  });
+  centerG.appendChild(el('circle',{cx,cy,r:44, fill:'#2C2E63'}));
+  const ct1 = el('text',{x:cx,y:cy-4,'text-anchor':'middle','font-size':11.5,'font-family':'Sora','font-weight':700,fill:'#fff'});
+  ct1.textContent='Participant';
+  const ct2 = el('text',{x:cx,y:cy+12,'text-anchor':'middle','font-size':11.5,'font-family':'Sora','font-weight':700,fill:'#fff'});
+  ct2.textContent='feels every gap';
+  centerG.appendChild(ct1); centerG.appendChild(ct2);
+  svg.appendChild(centerG);
+
+  const style = document.createElement('style');
+  style.textContent = `@keyframes drawCycle{to{stroke-dashoffset:0;}}`;
+  document.head.appendChild(style);
+})();
+
+/* ---- Slide 3: cascade ---- */
+(function(){
+  const svg = document.getElementById('cascadeSvg');
+  const steps = ["Cancellation","No backup","Roster gap","Missed shift","Dissatisfaction"];
+  const n = steps.length; const w = 1000, pad=80;
+  const gap = (w - pad*2) / (n-1);
+  const y = 100;
+  steps.forEach((s,i)=>{
+    const x = pad + gap*i;
+    const isLast = i===n-1;
+    const g = el('g',{});
+    const c = el('circle',{cx:x,cy:y,r:38, fill: isLast? '#D9534F':'#fff', stroke: isLast? '#D9534F':'#2C2E63', 'stroke-width':2});
+    g.style.opacity='0'; g.style.animation='popIn .5s ease forwards'; g.style.animationDelay=(0.35*i)+'s';
+    if(isLast){ c.style.animation='pulse 1.4s ease-in-out infinite'; c.style.animationDelay='2s';}
+    const t = el('text',{x,y:y+70,'text-anchor':'middle','font-size':13,fill:'#181A33','font-family':'Inter','font-weight':600});
+    t.textContent = s;
+    g.appendChild(c); g.appendChild(t); svg.appendChild(g);
+    if(i>0){
+      const [px] = [pad+gap*(i-1)];
+      const line = el('line',{x1:px+40,y1:y,x2:x-40,y2:y,stroke:'#C7CBEE','stroke-width':2,'marker-end':'url(#arrow)'});
+      line.style.strokeDasharray='300'; line.style.strokeDashoffset='300';
+      line.style.animation='draw2 .5s ease forwards'; line.style.animationDelay=(0.15+0.35*i)+'s';
+      svg.appendChild(line);
+    }
+  });
+  const defs = el('defs',{});
+  defs.innerHTML = `<marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#C7CBEE"/></marker>`;
+  svg.insertBefore(defs, svg.firstChild);
+  const style = document.createElement('style');
+  style.textContent = `@keyframes popIn{from{opacity:0; transform:scale(.6);} to{opacity:1; transform:scale(1);}}
+  @keyframes draw2{to{stroke-dashoffset:0;}}
+  @keyframes pulse{0%,100%{filter:drop-shadow(0 0 0 rgba(217,83,79,.5));} 50%{filter:drop-shadow(0 0 14px rgba(217,83,79,.6));}}`;
+  document.head.appendChild(style);
+})();
+
+/* ---- Slide 4: three communities ---- */
+(function(){
+  const svg = document.getElementById('communitySvg');
+  const communities = [
+    {cx:190, label:'Community A', sub:'Least complex', color:'#3FAE85', n:9},
+    {cx:500, label:'Community B', sub:'Moderately complex', color:'#E8A33D', n:7},
+    {cx:810, label:'Community C', sub:'SIL & complex', color:'#D9534F', n:5}
+  ];
+  communities.forEach((c,ci)=>{
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .6s ease forwards'; g.style.animationDelay=(0.15*ci)+'s';
+    const circle = el('circle',{cx:c.cx,cy:170,r:120, fill:c.color+'1A', stroke:c.color,'stroke-width':2.5});
+    g.appendChild(circle);
+    // scattered dots inside
+    const rand = (seed)=>{ const x = Math.sin(seed*999)*10000; return x-Math.floor(x); };
+    for(let i=0;i<c.n;i++){
+      const a = rand(ci*20+i)*Math.PI*2;
+      const r = 30+rand(ci*30+i)*75;
+      const dx = c.cx + Math.cos(a)*r;
+      const dy = 170 + Math.sin(a)*r;
+      const dot = el('circle',{cx:dx,cy:dy,r:7,fill:c.color});
+      g.appendChild(dot);
+    }
+    const t1 = el('text',{x:c.cx,y:330,'text-anchor':'middle','font-size':17,'font-family':'Sora',fill:'#181A33','font-weight':700});
+    t1.textContent = c.label;
+    const t2 = el('text',{x:c.cx,y:352,'text-anchor':'middle','font-size':12.5,'font-family':'Inter',fill:'#6B6E92'});
+    t2.textContent = c.sub;
+    g.appendChild(t1); g.appendChild(t2);
+    svg.appendChild(g);
+  });
+})();
+
+/* ---- Slide 5: cohorts ---- */
+(function(){
+  const svg = document.getElementById('cohortSvg');
+  const clusters = [ {cx:180}, {cx:500}, {cx:820} ];
+  clusters.forEach((cl,ci)=>{
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .55s ease forwards'; g.style.animationDelay=(0.18*ci)+'s';
+    const pPos = [[cl.cx-32,150],[cl.cx,118],[cl.cx+32,150]];
+    const wPos = [[cl.cx-45,225],[cl.cx+45,225]];
+    // frame
+    const frame = el('rect',{x:cl.cx-90,y:90,width:180,height:160,rx:18,fill:'#fff',stroke:'#DADCF0','stroke-width':1.5});
+    g.appendChild(frame);
+    // links participant-worker
+    pPos.forEach(([px,py])=>{
+      wPos.forEach(([wx,wy])=>{
+        g.appendChild(el('line',{x1:px,y1:py,x2:wx,y2:wy,stroke:'#C7CBEE','stroke-width':1.4}));
+      });
+    });
+    pPos.forEach(([px,py])=>{
+      g.appendChild(el('circle',{cx:px,cy:py,r:12,fill:'#576FC4'}));
+    });
+    wPos.forEach(([wx,wy])=>{
+      g.appendChild(el('circle',{cx:wx,cy:wy,r:13,fill:'#2C2E63'}));
+      const t = el('text',{x:wx,y:wy+4,'text-anchor':'middle','font-size':10,fill:'#fff','font-family':'Inter','font-weight':700});
+      t.textContent='W'; g.appendChild(t);
+    });
+    const label = el('text',{x:cl.cx,y:275,'text-anchor':'middle','font-size':12.5,'font-family':'Inter',fill:'#6B6E92','font-weight':600});
+    label.textContent = 'Cohort '+(ci+1)+' · 3 participants · 2 workers';
+    g.appendChild(label);
+    svg.appendChild(g);
+  });
+})();
+
+/* ---- Slide 6: three weekly calendars consolidate into one roster ---- */
+(function(){
+  const svg = document.getElementById('mergeSvg');
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat'];
+  const scale = 12; // px per hour
+
+  function miniCalendar(x, title, color, data, delayBase){
+    const width = 300, colW = width/6, baseline = 130;
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .5s ease forwards'; g.style.animationDelay=delayBase+'s';
+    g.appendChild(el('rect',{x, y:6, width, height:150, rx:14, fill:'#fff', stroke:'#DADCF0','stroke-width':1.4}));
+    const t = el('text',{x:x+width/2, y:30, 'text-anchor':'middle','font-size':13.5,'font-family':'Sora','font-weight':700, fill:'#181A33'});
+    t.textContent = title; g.appendChild(t);
+    g.appendChild(el('line',{x1:x+14,y1:baseline,x2:x+width-14,y2:baseline,stroke:'#EDEEF9','stroke-width':1.4}));
+    days.forEach((d,i)=>{
+      const cx = x + colW*i + colW/2;
+      const dl = el('text',{x:cx, y:48, 'text-anchor':'middle','font-size':10,'font-family':'Inter',fill:'#9599C4'});
+      dl.textContent = d; g.appendChild(dl);
+      const hrs = data[d];
+      if(hrs){
+        const h = hrs*scale;
+        const bar = el('rect',{x:cx-13, y:baseline-h, width:26, height:h, rx:5, fill:color});
+        bar.style.transformOrigin = `${cx}px ${baseline}px`;
+        bar.style.transform='scaleY(0)';
+        bar.style.animation='growBar .5s ease forwards'; bar.style.animationDelay=(delayBase+0.15+i*0.05)+'s';
+        g.appendChild(bar);
+        const hl = el('text',{x:cx, y:baseline-h-6, 'text-anchor':'middle','font-size':9.5,'font-family':'Inter','font-weight':700,fill:color});
+        hl.textContent = hrs+'h'; g.appendChild(hl);
+      }
+    });
+    svg.appendChild(g);
+  }
+
+  miniCalendar(20,  'Participant A', '#3FAE85', {Mon:4, Wed:3, Fri:4}, 0.05);
+  miniCalendar(350, 'Participant B', '#E8A33D', {Mon:4, Tue:2, Thu:4}, 0.2);
+  miniCalendar(680, 'Participant C', '#D9534F', {Wed:3, Fri:4, Sat:2}, 0.35);
+
+  // transition arrow + label
+  const arrowG = el('g',{}); arrowG.style.opacity='0'; arrowG.style.animation='popIn .5s ease forwards'; arrowG.style.animationDelay='1.0s';
+  arrowG.appendChild(el('path',{d:'M500,168 L488,182 L512,182 Z', fill:'#576FC4'}));
+  const at = el('text',{x:500,y:200,'text-anchor':'middle','font-size':12.5,'font-family':'Inter','font-weight':600,fill:'#576FC4'});
+  at.textContent = 'combining overlapping requests';
+  arrowG.appendChild(at);
+  svg.appendChild(arrowG);
+
+  // consolidated calendar
+  const combined = {
+    Mon:[{h:4,c:'#3FAE85'},{h:4,c:'#E8A33D'}],
+    Tue:[{h:2,c:'#E8A33D'}],
+    Wed:[{h:3,c:'#3FAE85'},{h:3,c:'#D9534F'}],
+    Thu:[{h:4,c:'#E8A33D'}],
+    Fri:[{h:4,c:'#3FAE85'},{h:4,c:'#D9534F'}],
+    Sat:[{h:2,c:'#D9534F'}]
+  };
+  const cw = 620, cx0 = 190, baseline2 = 352, colW2 = cw/6, delay0 = 1.3;
+  const cg = el('g',{}); cg.style.opacity='0'; cg.style.animation='popIn .5s ease forwards'; cg.style.animationDelay=delay0+'s';
+  cg.appendChild(el('rect',{x:cx0,y:222,width:cw,height:150,rx:16,fill:'#2C2E63'}));
+  const ct = el('text',{x:cx0+cw/2,y:246,'text-anchor':'middle','font-size':14.5,'font-family':'Sora','font-weight':700,fill:'#fff'});
+  ct.textContent = 'Consolidated Weekly Roster'; cg.appendChild(ct);
+  svg.appendChild(cg);
+
+  days.forEach((d,i)=>{
+    const cx = cx0 + colW2*i + colW2/2;
+    const dg = el('g',{}); dg.style.opacity='0'; dg.style.animation='popIn .4s ease forwards'; dg.style.animationDelay=(delay0+0.2+i*0.08)+'s';
+    const dl = el('text',{x:cx, y:266, 'text-anchor':'middle','font-size':10.5,'font-family':'Inter',fill:'#B9BEE8'});
+    dl.textContent = d; dg.appendChild(dl);
+    let acc = 0;
+    (combined[d]||[]).forEach(seg=>{
+      const h = seg.h*scale;
+      const bar = el('rect',{x:cx-15, y: baseline2-acc-h, width:30, height:h, rx:5, fill:seg.c});
+      bar.style.transformOrigin = `${cx}px ${baseline2}px`;
+      bar.style.transform='scaleY(0)';
+      bar.style.animation='growBar .5s ease forwards'; bar.style.animationDelay=(delay0+0.35+i*0.08)+'s';
+      dg.appendChild(bar);
+      acc += h;
+    });
+    const participants = (combined[d]||[]).length;
+    const badge = el('circle',{cx, cy: baseline2-acc-16, r:9, fill:'#fff'});
+    const bt = el('text',{x:cx, y: baseline2-acc-12.5, 'text-anchor':'middle','font-size':9,'font-family':'Inter','font-weight':800, fill:'#2C2E63'});
+    bt.textContent = '1';
+    dg.appendChild(badge); dg.appendChild(bt);
+    const pl = el('text',{x:cx, y:baseline2+16, 'text-anchor':'middle','font-size':9,'font-family':'Inter',fill:'#8489C4'});
+    pl.textContent = participants>1 ? participants+' participants' : '1 participant';
+    dg.appendChild(pl);
+    svg.appendChild(dg);
+  });
+
+  const legend = el('text',{x:cx0+cw/2, y:392, 'text-anchor':'middle','font-size':10.5,'font-family':'Inter','font-weight':600, fill:'#8489C4'});
+  legend.textContent = 'Every day, one shared worker — even when demand doubles';
+  legend.style.opacity='0'; legend.style.animation='popIn .5s ease forwards'; legend.style.animationDelay=(delay0+0.9)+'s';
+  svg.appendChild(legend);
+
+  const style = document.createElement('style');
+  style.textContent = `@keyframes growBar{to{transform:scaleY(1);}}`;
+  document.head.appendChild(style);
+})();
+
+/* ---- Slide 7: geography ---- */
+(function(){
+  const svg = document.getElementById('geoSvg');
+  const cx=320, cy=180, r=150;
+  const circle = el('circle',{cx,cy,r,fill:'#576FC414',stroke:'#576FC4','stroke-width':2,'stroke-dasharray':'6 6'});
+  circle.style.opacity='0'; circle.style.animation='popIn .6s ease forwards'; circle.style.animationDelay='.1s';
+  svg.appendChild(circle);
+  const label = el('text',{x:cx,y:cy-r-14,'text-anchor':'middle','font-size':12.5,'font-family':'Inter','font-weight':700,fill:'#576FC4'});
+  label.textContent='5–9km radius';
+  svg.appendChild(label);
+
+  const inside = [[260,140],[340,110],[380,190],[300,230],[240,200]];
+  const outside = [[520,80],[560,280]];
+
+  const route = el('polyline',{points:inside.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#2C2E63','stroke-width':2});
+  route.style.strokeDasharray='900'; route.style.strokeDashoffset='900';
+  route.style.animation='draw3 1.4s ease forwards'; route.style.animationDelay='.5s';
+  svg.appendChild(route);
+
+  inside.forEach(([x,y],i)=>{
+    const c = el('circle',{cx:x,cy:y,r:10,fill:'#576FC4'});
+    c.style.opacity='0'; c.style.animation='popIn .4s ease forwards'; c.style.animationDelay=(0.4+i*0.08)+'s';
+    svg.appendChild(c);
+  });
+  outside.forEach(([x,y],i)=>{
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .4s ease forwards'; g.style.animationDelay=(0.9+i*0.1)+'s';
+    g.appendChild(el('circle',{cx:x,cy:y,r:10,fill:'#C7CBEE'}));
+    const t = el('text',{x,y:y+24,'text-anchor':'middle','font-size':10,fill:'#9599C4','font-family':'Inter'});
+    t.textContent='out of range';
+    g.appendChild(t);
+    svg.appendChild(g);
+  });
+  const style = document.createElement('style');
+  style.textContent = `@keyframes draw3{to{stroke-dashoffset:0;}}`;
+  document.head.appendChild(style);
+})();
+
+/* ---- Slide 8: advantages grid ---- */
+const advantages = [
+  ["Targeted training","Train only the workers who need it — not the whole workforce."],
+  ["Backup built in","No single point of failure when someone's away or leaves."],
+  ["Less travel, more care","Proximity-based grouping cuts windshield time."],
+  ["Lower turnover","Consistent hours keep workers, instead of losing them."],
+  ["Predictable rosters","Built in advance from real requested hours, not scrambled daily."],
+  ["Clear career pathway","Workers can progress from Community A through to C."],
+  ["Stronger safeguarding","More eyes per participant reduces risk and isolation."],
+  ["Data-driven matching","Systematic pairing replaces ad hoc, manual guesswork."],
+  ["Easier leave coverage","Familiar backup workers already know the cohort."],
+  ["Scales cleanly","Add cohorts and communities as we grow — no redesign."]
+];
+const advGrid = document.getElementById('advGrid');
+advantages.forEach(([t,d],i)=>{
+  const c = document.createElement('div'); c.className='adv-card reveal'; c.style.setProperty('--d',(0.12+i*0.06)+'s');
+  c.innerHTML = `<div class="badge">${i+1}</div><div><div class="t">${t}</div><div class="d">${d}</div></div>`;
+  advGrid.appendChild(c);
+});
+
+/* ---- Slide 9: future timeline ---- */
+(function(){
+  const svg = document.getElementById('futureSvg');
+  const steps = [
+    {x:120, label:'Today', sub:'1:1 dependency model'},
+    {x:500, label:'Legislation shift', sub:'Shared & core supports'},
+    {x:880, label:'Us', sub:'Already cohort-based'}
+  ];
+  const line = el('line',{x1:120,y1:90,x2:880,y2:90,stroke:'#DADCF0','stroke-width':2});
+  svg.appendChild(line);
+  const progress = el('rect',{x:120,y:88,width:0,height:4,fill:'#3FAE85'});
+  progress.style.animation='growLine 1.6s ease forwards'; progress.style.animationDelay='.3s';
+  svg.appendChild(progress);
+  steps.forEach((s,i)=>{
+    const g = el('g',{}); g.style.opacity='0'; g.style.animation='popIn .5s ease forwards'; g.style.animationDelay=(0.2+i*0.35)+'s';
+    const isLast = i===steps.length-1;
+    g.appendChild(el('circle',{cx:s.x,cy:90,r:10,fill: isLast? '#3FAE85':'#fff', stroke: isLast?'#3FAE85':'#2C2E63','stroke-width':2.5}));
+    const t1 = el('text',{x:s.x,y:60,'text-anchor':'middle','font-size':14,'font-family':'Sora','font-weight':700,fill:'#181A33'});
+    t1.textContent = s.label;
+    const t2 = el('text',{x:s.x,y:120,'text-anchor':'middle','font-size':11.5,'font-family':'Inter',fill:'#6B6E92'});
+    t2.textContent = s.sub;
+    g.appendChild(t1); g.appendChild(t2);
+    svg.appendChild(g);
+  });
+  const style = document.createElement('style');
+  style.textContent = `@keyframes growLine{to{width:760px;}}`;
+  document.head.appendChild(style);
+})();
+
+/* ---- Slide 1: title ambient cluster ---- */
+(function(){
+  const holder = document.getElementById('title-anim');
+  const svg = el('svg',{viewBox:'0 0 300 60', width:220, height:44});
+  const dots = [[20,30],[60,15],[100,40],[140,20],[180,35],[220,15],[260,30]];
+  dots.forEach(([x,y],i)=>{
+    const c = el('circle',{cx:x,cy:y,r:4,fill: i%3===0?'#3FAE85': i%3===1?'#E8A33D':'#576FC4', opacity:0.9});
+    c.style.animation = `float 2.4s ease-in-out infinite`; c.style.animationDelay=(i*0.15)+'s';
+    svg.appendChild(c);
+  });
+  const style = document.createElement('style');
+  style.textContent = `@keyframes float{0%,100%{transform:translateY(0);} 50%{transform:translateY(-6px);}}`;
+  document.head.appendChild(style);
+  holder.appendChild(svg);
+})();
+
+/* ============ NAV LOGIC ============ */
+const slides = Array.from(document.querySelectorAll('.slide'));
+const total = slides.length;
+let idx = 0;
+
+const navdots = document.getElementById('navdots');
+slides.forEach((s,i)=>{
+  const b = document.createElement('button');
+  if(i===0) b.classList.add('active');
+  b.addEventListener('click', ()=>goTo(i));
+  navdots.appendChild(b);
+});
+
+function restartAnims(slide){
+  const nodes = slide.querySelectorAll('.reveal');
+  nodes.forEach(n=>{
+    n.style.animation='none';
+    void n.offsetWidth;
+    n.style.animation='';
+  });
+}
+
+function render(){
+  slides.forEach((s,i)=> s.classList.toggle('active', i===idx));
+  restartAnims(slides[idx]);
+  document.querySelectorAll('.navdots button').forEach((b,i)=>b.classList.toggle('active', i===idx));
+  document.getElementById('progress').style.width = ((idx+1)/total*100)+'%';
+  document.getElementById('counter').textContent = String(idx+1).padStart(2,'0')+' / '+String(total).padStart(2,'0');
+  document.getElementById('hint').style.opacity = idx===0 ? '0.6':'0';
+}
+
+function goTo(i){ idx = Math.max(0, Math.min(total-1, i)); render(); }
+function next(){ goTo(idx+1); }
+function prev(){ goTo(idx-1); }
+
+document.getElementById('nextBtn').addEventListener('click', next);
+document.getElementById('prevBtn').addEventListener('click', prev);
+document.getElementById('lz').addEventListener('click', prev);
+document.getElementById('rz').addEventListener('click', next);
+
+window.addEventListener('keydown', (e)=>{
+  if(['ArrowRight','PageDown',' '].includes(e.key)){ e.preventDefault(); next(); }
+  if(['ArrowLeft','PageUp'].includes(e.key)){ e.preventDefault(); prev(); }
+  if(e.key==='Home') goTo(0);
+  if(e.key==='End') goTo(total-1);
+});
+
+// touch swipe
+let touchX = null;
+document.addEventListener('touchstart', e=>{ touchX = e.touches[0].clientX; });
+document.addEventListener('touchend', e=>{
+  if(touchX===null) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  if(dx > 50) prev(); else if(dx < -50) next();
+  touchX = null;
+});
+
+render();
+</script>
+</body>
+</html>
